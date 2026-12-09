@@ -2695,6 +2695,39 @@ class BleEngine {
   bool get isConnected =>
       _session?.connected == true && _phase == BleConnState.listening;
 
+  /// STOP_HAPTICS Harvard body is 00; Gen5 uses the pinned rev-1 body.
+  /// Some Gen4 firmware returns UNSUPPORTED. Its supported alarm-cancel is
+  /// then used; the caller MUST force re-arm the next slot from the saved
+  /// schedule, because that fallback clears the physical hardware slot.
+  Future<({bool accepted, bool clearedAlarm, bool terminalFailure})> stopWristAlarmAcknowledged({Future<void> Function()? beforeAlarmCancel}) async {
+    const pending = (accepted: false, clearedAlarm: false, terminalFailure: false);
+    if (!isConnected) return pending;
+    final owner = _session;
+    final gen5 = owner?.band.isGen5 ?? false;
+    final sent = await _sendAwaited(Cmd.stopHaptics,
+      gen5 ? const [0x01] : const [0x00], owner: owner);
+    if (!sent.written) return pending;
+    final reply = await sent.response;
+    if (!identical(_session, owner)) return pending;
+    if (reply?.success == true) return (accepted: true, clearedAlarm: false, terminalFailure: false);
+    if (!gen5 && reply?.unsupported == true) {
+      _log('[ALARM] STOP_HAPTICS unsupported; using alarm cancel and restoring the next slot.');
+      await beforeAlarmCancel?.call();
+      if (!identical(_session, owner) || !isConnected) return pending;
+      final cancel = await _sendAwaited(Cmd.disableAlarm,
+        AlarmPayloads.disableForBand(isGen5: false), owner: owner);
+      if (!cancel.written) return pending;
+      final cancelled = await cancel.response;
+      if (!identical(_session, owner)) return pending;
+      return (accepted: cancelled?.success == true, clearedAlarm: cancelled?.success == true,
+        terminalFailure: cancelled != null && !cancelled.success);
+    }
+    return (accepted: false, clearedAlarm: false, terminalFailure: reply != null);
+  }
+
+  Future<bool> stopHapticsAcknowledged() async =>
+      (await stopWristAlarmAcknowledged()).accepted;
+
   bool get offloadActive => _offloadActive;
 
   /// True once this connection's history hit the terminal `Stuck` boundary

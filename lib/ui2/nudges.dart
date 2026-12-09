@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../baseline/sync.dart' show baselineCompanionBuild;
 import '../l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -34,6 +35,7 @@ class _CommunityNudgeState extends State<CommunityNudge> {
   static String _lastShownKey(_Ask a) => 'nudge.${a.name}.last_shown_ms';
 
   static bool _eligible(_Ask a) {
+    if (baselineCompanionBuild) return false;
     // Developer mode is someone deliberately testing the app, not a real
     // reader being nagged — silencing or a cooldown here would just make
     // this unreachable on every build after the first tap.
@@ -101,7 +103,7 @@ class _AskCard extends StatelessWidget {
           C.indigo,
           l?.nudgeDiscordTitle ?? 'Come say hi',
           l?.nudgeDiscordBody ??
-              'Other OpenStrap users hang out on Discord — bugs, ideas, and '
+              'Other Baseline Band users hang out on Discord — bugs, ideas, and '
                   'people running the same band as you.',
           l?.nudgeDiscordCta ?? 'Join Discord',
           kDiscordUrl,
@@ -110,7 +112,7 @@ class _AskCard extends StatelessWidget {
           (Color tint) =>
               Icon(LucideIcons.heartHandshake, size: 16, color: tint),
           C.pink,
-          l?.nudgeDonateTitle ?? 'Enjoying OpenStrap?',
+          l?.nudgeDonateTitle ?? 'Enjoying Baseline Band?',
           l?.nudgeDonateBody ??
               'It is a free, open-source project with no subscription. '
                   'Sponsoring keeps it maintained.',

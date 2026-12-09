@@ -2000,7 +2000,17 @@ import 'vendor_sleep.dart';
 // next midnight belongs to the next day only. Band days move through
 // active minutes when their floor was first frozen out of order; stored day
 // output only.
-const int kAlgoVersion = 141;
+// 141 → 142: automatic sleep and the HR-led fallback select only candidates
+// whose original wake belongs to the target local calendar day, before ranking
+// them. A longer previous-afternoon block could otherwise win then be discarded,
+// hiding an already accepted overnight session and all sleep-window metrics.
+// Detector/staging thresholds and user-confirmed windows are unchanged. The
+// analytics pin below contains the optional acceptedEndRange selection gate.
+// 142 → 143: add a separate descriptive median/count of already accepted
+// sleep-window breathing estimates for the companion UI. It is labelled as a
+// window summary and never replaces rsaRespRate's whole-night qualification,
+// scalar, or confidence. All existing estimator thresholds remain unchanged.
+const int kAlgoVersion = 143;
 /// The sibling SHAs this version was derived against, asserted against
 /// pubspec.yaml in test/db_serve_version_and_reads_test.dart.
 ///
@@ -2196,7 +2206,8 @@ const int kAlgoVersion = 141;
 // REPIN @ b92686a: analytics main, #113 merge (hmm stager and lutealFlags moved
 // in from edge, code unchanged), no kAlgoVersion bump: WHOOP output is the
 // same.
-const String kAnalyticsPin = 'b92686a20e4a9a1852d5e43c52d3e3b42f360e7b';
+// Personal fork selection gate; full SHA matches pubspec and lock.
+const String kAnalyticsPin = '0769508d48758edae2557a38638a42f3b9449365';
 // Repinned to analytics main's tip, which carries BOTH PR #72 (hrv_freq
 // Welch gap guard) and PR #73 (overreachingConjunction rhr quantum guard) —
 // the two independent kAlgoVersion bumps above (93 and 94). Verified both

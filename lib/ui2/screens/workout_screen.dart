@@ -57,6 +57,48 @@ import 'metric_detail.dart' show MetricDetail, detailLinkRow;
 import 'nutrition_screen.dart';
 import 'start_card.dart';
 
+/// Open a saved band session using the same enrichment and detail screen as
+/// the full activity history. The companion does not compute a second result.
+Future<void> openRecordedWorkout(
+  BuildContext context,
+  Map<String, dynamic> row,
+) async {
+  final app = context.read<AppState>();
+  final id = row['id'], start = row['start_ts'], end = row['end_ts'];
+  if (id is! String || start is! num || end is! num || end <= start) {
+    throw StateError('This workout has no saved time window.');
+  }
+  final activity =
+      activityByName(row['type'] as String?) ??
+      Activity(
+        importedWorkoutTitle(row['type']),
+        LucideIcons.activity,
+        C.purple,
+        Track.duration,
+        null,
+      );
+  final workout = _PastWorkout(
+    id,
+    activity,
+    DateTime.fromMillisecondsSinceEpoch(start.toInt() * 1000),
+    Duration(seconds: end.toInt() - start.toInt()),
+    strain: (row['strain'] as num?)?.toDouble(),
+    calories: (row['calories'] as num?)?.round(),
+    avgHr: (row['avg_hr'] as num?)?.round(),
+    maxHr: (row['max_hr'] as num?)?.round(),
+    hrr60: (row['hrr60'] as num?)?.round(),
+    vo2max: (row['vo2max_estimate'] as num?)?.toDouble(),
+    steps: (row['steps'] as num?)?.toInt(),
+    zoneMinutes: _decodeZoneMinutes(row['zone_min']),
+    private: row['private'] == true,
+  );
+  final result = await _detailOf(app, workout);
+  if (!context.mounted) return;
+  await Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => ActivitySummary(result)));
+}
+
 class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({super.key});
 
@@ -762,10 +804,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
           'Delete this ${w.activity.displayName(context).toLowerCase()}?',
       body: w.importedFrom == null
           ? (loc?.workoutDeleteBodyOwn(storeName) ??
-              'It disappears from OpenStrap. A copy in $storeName, if there is '
+              'It disappears from Baseline Band. A copy in $storeName, if there is '
                   'one, stays where it is.')
           : (loc?.workoutDeleteBodyImported(storeName) ??
-              'It disappears from OpenStrap and will not be re-imported. '
+              'It disappears from Baseline Band and will not be re-imported. '
                   'The original in $storeName stays.'),
     );
     if (!ok || !mounted) return;

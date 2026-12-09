@@ -183,7 +183,7 @@ String chatGptErrorMessage(int? status, String? code, String? detail) {
           '${detail == null ? '' : ': $detail'}';
     case 'subscription_sharing_invalid_user':
       return 'ChatGPT didn’t accept this sign-in. If you disconnected '
-          'OpenStrap in ChatGPT settings, sign in again.';
+          'this app in ChatGPT settings, sign in again.';
   }
   if (status == 401) {
     return 'ChatGPT didn’t accept this sign-in. Sign in again from AI settings.';
@@ -278,7 +278,7 @@ Map<String, dynamic> chatGptRequest(Map<String, dynamic> body) {
           {
             'type': 'namespace',
             'name': kChatGptToolNamespace,
-            'description': 'Read and present this person\'s OpenStrap health data.',
+            'description': 'Read and present this person\'s saved band health data.',
             'tools': functions,
           },
         ...others,
@@ -627,7 +627,7 @@ class ChatGptAuth extends ChangeNotifier {
         ..write(ours
             ? '<!doctype html><meta name="viewport" content="width=device-width">'
                 '<p style="font:16px system-ui;margin:2em">Done. You can close '
-                'this page and go back to OpenStrap.</p>'
+                'this page and go back to Baseline Band.</p>'
             : 'Bad request');
       await req.response.close();
       if (ours) return q;

@@ -961,9 +961,9 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: b92686a20e4a9a1852d5e43c52d3e3b42f360e7b
-      resolved-ref: b92686a20e4a9a1852d5e43c52d3e3b42f360e7b
-      url: "https://github.com/OpenStrap/analytics.git"
+      ref: "0769508d48758edae2557a38638a42f3b9449365"
+      resolved-ref: "0769508d48758edae2557a38638a42f3b9449365"
+      url: "https://github.com/TiminThaver/analytics.git"
     source: git
     version: "1.0.0"
   openstrap_protocol:

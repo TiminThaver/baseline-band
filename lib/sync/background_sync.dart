@@ -1,5 +1,5 @@
 // Headless LOCAL drain — runs the connect → drain → store-locally flow with NO UI,
-// NO Provider, and (since the cloud excision) NO upload. "Comes, does its job, goes."
+// NO Provider. The opt-in Baseline build delivers saved readings after local storage. "Comes, does its job, goes."
 // Invoked by the iOS CoreBluetooth-restoration RECOVERY path (ios_ble_restore.dart)
 // when the band reappears after the live connection dropped.
 //
@@ -35,6 +35,9 @@ import '../ble/ultrahuman_link.dart';
 import '../compute/derivation_engine.dart';
 import '../compute/profile.dart';
 import '../data/db.dart';
+import '../baseline/sync.dart';
+import '../baseline/wrist_alarms.dart';
+import '../state/remote_wrist_alarms.dart';
 import '../ecg/ecg_guard_store.dart';
 import '../ecg/ecg_recovery.dart';
 import '../ecg/ecg_transport.dart';
@@ -62,8 +65,16 @@ import 'sync_policy.dart';
 /// and is taken as current, as in the foreground.
 @visibleForTesting
 Future<void> handleHeadlessAlarmEvent(int id, {int? tsSec}) async {
-  if (id != proto.EventId.strapDrivenAlarmSet) return;
   final prefs = await SharedPreferences.getInstance();
+  if (id == proto.EventId.strapDrivenAlarmExecuted) {
+    final epoch = prefs.getInt('alarm_epoch');
+    if (epoch != null && tsSec != null && (tsSec - epoch).abs() <= 120) {
+      await RemoteWristAlarmStore.markFired(prefs.getString(kAlarmRemoteId), epoch,
+        DateTime.fromMillisecondsSinceEpoch(tsSec * 1000));
+    }
+    return;
+  }
+  if (id != proto.EventId.strapDrivenAlarmSet) return;
   final setAtMs = prefs.getInt('alarm_set_at_ms');
   if (tsSec != null &&
       tsSec >= kMinPlausibleUnix &&
@@ -290,21 +301,37 @@ Future<void> rearmHeadlessAlarm(BleEngine engine, PairedDevice paired) async {
   // here (not [prepareHeadlessLink]'s copies) in case the user changed the
   // schedule while `runSync()` was draining.
   try {
-    final schedule = fillDefaultAlarmSchedule([
-      for (final r in await LocalDb.alarmScheduleRows())
-        AlarmScheduleEntry.fromRow(r),
-    ]);
-    final prefs = await SharedPreferences.getInstance();
     final remoteId = paired.remoteId;
-    await headlessArmAndConfirm(
-      () => armNextScheduledOccurrence(
-        engine: engine,
-        schedule: schedule,
-        currentArmedEpoch: persistedAlarmEpoch(prefs, remoteId),
-      ),
-      LocalDb.alarmSetConfirmedSince,
-      remoteId: remoteId,
-    );
+    Future<({int? epoch, bool confirmed, bool reconciled})> arm({bool resetHardware = false}) async {
+      final schedule = fillDefaultAlarmSchedule([
+        for (final r in await LocalDb.alarmScheduleRows()) AlarmScheduleEntry.fromRow(r),
+      ]);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (resetHardware) {
+        await prefs.remove('alarm_epoch');
+        await prefs.remove('alarm_epoch_confirmed');
+      }
+      final remote = await RemoteWristAlarmStore.upcoming(remoteId);
+      final expected = nextCombinedAlarmOccurrence(schedule, remote, DateTime.now())?.millisecondsSinceEpoch;
+      await headlessArmAndConfirm(
+        () => armNextScheduledOccurrence(
+          engine: engine, schedule: schedule, remoteOccurrences: remote,
+          currentArmedEpoch: persistedAlarmEpoch(prefs, remoteId),
+        ),
+        LocalDb.alarmSetConfirmedSince, remoteId: remoteId,
+      );
+      await prefs.reload();
+      return (epoch: persistedAlarmEpoch(prefs, remoteId),
+        confirmed: prefs.getBool('alarm_epoch_confirmed') ?? false,
+        reconciled: persistedAlarmEpoch(prefs, remoteId) == (expected == null ? null : expected ~/ 1000));
+    }
+    // Network happens after the local drain has committed and ACKed, while
+    // the same engine still owns the connected band. Offline cached arms work.
+    if (baselinePersonalBuild) {
+      await BaselineWristAlarms.sync(engine: engine, bandId: remoteId, arm: (_, reset) => arm(resetHardware: reset), force: true);
+    }
+    await arm();
   } catch (e) {
     debugPrint('[bgsync] alarm re-arm skipped: $e');
   }
@@ -314,7 +341,7 @@ Future<void> rearmHeadlessAlarm(BleEngine engine, PairedDevice paired) async {
 /// throws. Connects-by-id if reachable, drains whatever the band buffered to
 /// flash into local storage (non-destructive cursor — catches up everything since
 /// last time), and disconnects. No network.
-Future<bool> runHeadlessSync({BandLease? lease}) async {
+Future<bool> runHeadlessSync({BandLease? lease, bool deliverToBaseline = true}) async {
   WidgetsFlutterBinding.ensureInitialized();
   final ownedLease = lease ?? BandOwnership.tryAcquireHeadless();
   if (ownedLease == null) {
@@ -394,6 +421,10 @@ Future<bool> runHeadlessSync({BandLease? lease}) async {
       ).run(await loadHeadlessProfile());
     } catch (e) {
       debugPrint('[bgsync] derive skipped: $e');
+    }
+    // Uploads are outside the commit-before-ACK path; suspension leaves the durable queue for retry.
+    if (baselinePersonalBuild && deliverToBaseline && !ResetGate.changedSince(runGen)) {
+      await BaselineSync.instance.sync(maxBatches: 1, timeBudget: const Duration(seconds: 8));
     }
     debugPrint('[bgsync] done (local drain + light derive).');
     await checkSyncStaleness();

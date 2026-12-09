@@ -514,3 +514,85 @@ ThemeData buildTheme(Brightness b) {
     }),
   );
 }
+
+/// Baseline's shared pearl, silver and restrained blue identity.
+abstract final class B {
+  static const ink = Color(0xFF292D39);
+  static const secondary = Color(0xFF4D5B72);
+  static const blue = Color(0xFF608AC5);
+  static const blueInk = Color(0xFF2F568A);
+  static const line = Color(0x268998B0);
+  static const white = Color(0xFFFFFFFF);
+  static const clear = Color(0x00000000);
+  static const selected = Color(0xFFE4ECF9);
+  static const shadow = Color(0x16667A9B);
+  static const radius = 25.0;
+  static const backdrop = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFF8F9FC), Color(0xFFE9EDF5)],
+  );
+  static const glass = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xF5FFFFFF), Color(0xA6F5F7FC)],
+  );
+  static const action = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF82ABE0), Color(0xFF5E89C6)],
+  );
+  static const title = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 31,
+    fontWeight: FontWeight.w400,
+    letterSpacing: -1.1,
+    color: ink,
+  );
+  static const brand = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 22,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -.8,
+    color: ink,
+  );
+  static const body = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 13,
+    height: 1.5,
+    color: secondary,
+  );
+  static const head = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 15,
+    fontWeight: FontWeight.w600,
+    color: ink,
+  );
+  static const cap = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 11,
+    height: 1.5,
+    color: secondary,
+  );
+  static const kicker = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 9,
+    letterSpacing: 1.5,
+    color: secondary,
+  );
+  static const number = TextStyle(
+    fontFamily: '.SF Pro Text',
+    fontFamilyFallback: ['Manrope'],
+    fontSize: 68,
+    fontWeight: FontWeight.w300,
+    letterSpacing: -3,
+    color: ink,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+}

@@ -6,7 +6,7 @@ publish_to: 'none'
 # Watch App" targets in ios/Runner.xcodeproj/project.pbxproj — they aren't wired
 # to FLUTTER_BUILD_NAME/FLUTTER_BUILD_NUMBER. See guides/IOS_INSTALLATION.md
 # "Version Numbers".
-version: 0.13.0+83
+version: 0.13.0+106
 
 environment:
   sdk: ^3.11.4
@@ -289,7 +289,7 @@ dependencies:
       ref: c0341bc3444388b3c0a489c54cc50e617ebd467c
   openstrap_analytics:
     git:
-      url: https://github.com/OpenStrap/analytics.git
+      url: https://github.com/TiminThaver/analytics.git
       # analytics main @ #34 merge. Two hops in one: #32 (the HR-onset bypass
       # for low-limb-swing cardio) had already merged and this pin was still
       # sitting on its PR-branch head, and #34 lands the sleep-stager rewrite.
@@ -545,7 +545,8 @@ dependencies:
       # and cosinor policies require kAlgoVersion 124.
       # analytics main @ #113 merge: hmm stager and lutealFlags moved in from edge.
       # Logic unchanged, so WHOOP output is unchanged.
-      ref: b92686a20e4a9a1852d5e43c52d3e3b42f360e7b
+      # Personal fork: filter by owning day before ranking sleep candidates.
+      ref: 0769508d48758edae2557a38638a42f3b9449365
 
   # BLE — flutter_blue_plus is the maintained cross-platform GATT client.
   flutter_blue_plus: ^1.36.8
@@ -758,9 +759,14 @@ flutter_launcher_icons:
   adaptive_icon_foreground: "assets/launcher/icon_adaptive.png"
 
 flutter:
+  shaders:
+    - shaders/baseline_lava.frag
   generate: true
   uses-material-design: true
   assets:
+    - assets/legal/
+    - assets/baseline/
+    - assets/baseline/icons/
     - assets/images/
     - assets/images/2.0x/
     - assets/images/3.0x/
@@ -776,6 +782,9 @@ flutter:
   # SIL Open Font License (OFL.txt alongside the .ttf files, from
   # https://github.com/google/fonts).
   fonts:
+    - family: Doto
+      fonts:
+        - asset: assets/fonts/Doto/Doto.ttf
     - family: Barlow Condensed
       fonts:
         - asset: assets/fonts/BarlowCondensed/BarlowCondensed-Bold.ttf

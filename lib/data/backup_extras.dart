@@ -68,6 +68,8 @@ const Map<String, String> kPrefsNotBackedUp = {
 };
 
 const Map<String, String> kSecretsNotBackedUp = {
+  'lib/baseline/sync.dart': 'tracker upload token is a credential kept in this '
+      'phone\'s keychain; sign in to Baseline again on the new phone',
   'lib/coach/coach_config.dart': 'coach API key is a credential in secure '
       'storage; a missing key is reported for re-entry after import',
   'lib/coach/coach_chatgpt.dart': 'ChatGPT access and refresh tokens stay in '

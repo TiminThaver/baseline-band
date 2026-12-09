@@ -1,0 +1,10 @@
+{
+  "files": 746,
+  "archiveBytes": 14119918,
+  "excluded": [
+    "device data",
+    "signing credentials",
+    "build outputs",
+    "review captures"
+  ]
+}

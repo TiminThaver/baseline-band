@@ -6,6 +6,9 @@
 // system of record. Screens read through `repo` (a LocalRepository — the seam to
 // the future on-device analytics re-layer); they no longer talk to a server.
 //
+// The opt-in Baseline personal build delivers saved measurements separately;
+// its durable outbox is cleared alongside the ledger during a local reset.
+//
 // Onboarding gate (see app.dart):
 //   not paired → Pairing (LOCAL device pref)
 //   else       → main Shell (auto-connect saved band, drain, go live)
@@ -24,6 +27,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/widgets.dart';
 
 import '../ai/ai_prefs.dart';
+import '../baseline/sync.dart';
+import '../baseline/wrist_alarms.dart';
+import 'remote_wrist_alarms.dart';
 import 'locale_controller.dart';
 import '../ai/briefing.dart';
 import '../ai/briefing_engine.dart';
@@ -1729,6 +1735,7 @@ class AppState extends ChangeNotifier {
       TelemetryService.instance.applyConsent(false);
       HealthUploader.instance.deviceId = null; // maybeUpload bails without one
       deviceId = '';
+      if (baselineCompanionBuild) await BaselineSync.instance.clearForReset();
 
       String? backupCleanupError;
       try {
@@ -5641,6 +5648,7 @@ class AppState extends ChangeNotifier {
   Future<void> _seedAlarmScheduleFromLegacyIfNeeded() async {
     try {
       if (_savedAlarm == null) return;
+      if (await RemoteWristAlarmStore.ownsEpoch(paired?.remoteId, _savedAlarm!)) return;
       final rows = await LocalDb.alarmScheduleRows();
       if (rows.isNotEmpty) return;
       final seed = seedEntryFromLegacyEpoch(_savedAlarm!);
@@ -5773,8 +5781,39 @@ class AppState extends ChangeNotifier {
 
   /// True when the band now holds what the schedule says (armed, disabled,
   /// or already matching); false when offline or a needed write failed.
+  /// Polls only in the personal build, and only while this engine owns the band.
+  Future<void> syncPokeWristAlarms({bool force = false}) async {
+    final bandId = paired?.remoteId;
+    if (!baselinePersonalBuild || bandId == null || _disposed || _disableInFlight != null) return;
+    await BaselineWristAlarms.sync(
+      engine: engine, bandId: bandId, force: force,
+      stillCurrent: () => !_disposed && paired?.remoteId == bandId && _disableInFlight == null,
+      arm: (reconcile, resetHardware) async {
+        if (resetHardware) {
+          _clearArmedAlarmState();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('alarm_epoch');
+          await prefs.remove('alarm_epoch_confirmed');
+        }
+        final reconciled = !reconcile || await _armNextAlarmOccurrence();
+        return (epoch: alarmEpoch, confirmed: alarmConfirmed, reconciled: reconciled);
+      },
+    );
+  }
+
+  Future<bool>? _scheduleArmInFlight;
   Future<bool> _armNextAlarmOccurrence({int? firedEpoch}) async {
-    if (!isConnected) return false;
+    for (var pending = _scheduleArmInFlight; pending != null; pending = _scheduleArmInFlight) {
+      await pending;
+    }
+    final pending = _armNextAlarmOccurrenceNow(firedEpoch: firedEpoch);
+    _scheduleArmInFlight = pending;
+    try { return await pending; }
+    finally { if (identical(_scheduleArmInFlight, pending)) _scheduleArmInFlight = null; }
+  }
+
+  Future<bool> _armNextAlarmOccurrenceNow({int? firedEpoch}) async {
+    if (!isConnected || _disableInFlight != null) return false;
     try {
       // A headless re-arm (background_sync.dart) can have rewritten
       // `alarm_epoch`/`alarm_epoch_confirmed` under this same live process
@@ -5803,12 +5842,17 @@ class AppState extends ChangeNotifier {
       // the write waits for its reply; the result then belongs to a band that
       // is no longer the paired one (see [_onArmed]).
       final armedFor = paired?.remoteId;
+      final armGeneration = _armGen;
+      final remote = await RemoteWristAlarmStore.upcoming(armedFor);
+      if (_disableInFlight != null || _armGen != armGeneration || armedFor != paired?.remoteId) return false;
       final result = await armNextScheduledOccurrence(
         engine: engine,
         schedule: _schedule,
+        remoteOccurrences: remote,
         currentArmedEpoch: _savedAlarm ?? device.alarmEpoch,
         now: alarmRearmFrom(DateTime.now(), firedEpoch),
       );
+      if (_disableInFlight != null || _armGen != armGeneration || armedFor != paired?.remoteId) return false;
       if (result.disabled) {
         // Every weekday got disabled since the last arm — the strap doesn't
         // give up its old alarm on its own (PR #329 review).
@@ -6445,6 +6489,7 @@ class AppState extends ChangeNotifier {
     if (!await engine.disableAlarm()) {
       throw Exception("Couldn't reach your strap, so the alarm is still set");
     }
+    await RemoteWristAlarmStore.cancelLocally(paired?.remoteId);
     _savedAlarm = null;
     _smartWakeFiredForEpoch = null;
     final gen = ++_armGen;
@@ -6537,6 +6582,7 @@ class AppState extends ChangeNotifier {
         // indefinitely — with live "Test buzz"/"Clear" affordances for an alarm
         // that is no longer armed. Clear state AND the persisted epoch.
         final firedEpoch = _savedAlarm ?? device.alarmEpoch;
+        unawaited(RemoteWristAlarmStore.markFired(paired?.remoteId, firedEpoch, _alarmFiredAt!));
         _clearArmedAlarmState();
         // ...and arm the schedule's next occurrence now. Otherwise nothing
         // re-arms until the next reconnect, so a link that stays up all day

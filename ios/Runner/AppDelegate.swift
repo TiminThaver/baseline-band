@@ -1,4 +1,5 @@
 import Flutter
+import SceneKit
 import UIKit
 import AudioToolbox
 import AVFoundation
@@ -66,6 +67,12 @@ import FoundationModels
 
   private func registerEngine(_ registry: FlutterPluginRegistry) {
     GeneratedPluginRegistrant.register(with: registry)
+    if let registrar = registry.registrar(forPlugin: "BaselineBand3D") {
+      registrar.register(BaselineBandFactory(registrar: registrar), withId: "baseline/band3d")
+    }
+    if let registrar = registry.registrar(forPlugin: "BaselineLiquidGlass") {
+      registrar.register(BaselineGlassFactory(messenger: registrar.messenger()), withId: "baseline/liquid-glass")
+    }
     // Live Activity MethodChannel (start/update/end the workout activity).
     // LiveActivityBridge lives in LiveActivityBridge.swift (Runner target).
     if let registrar = registry.registrar(forPlugin: "LiveActivityBridge") {
@@ -567,4 +574,244 @@ enum AppleIntelligenceBridge {
       return "unsupported"
     }
   }
+}
+
+
+// The owner's personal 3D intro deliberately always plays. This exception does
+// not change the upstream motion policy for navigation or any other screen.
+private final class BaselineBandFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  private let assetURL: URL?
+  init(registrar: FlutterPluginRegistrar) {
+    messenger = registrar.messenger()
+    let key = registrar.lookupKey(forAsset: "assets/baseline/band.usdz")
+    assetURL = Bundle.main.url(forResource: key, withExtension: nil)
+    super.init()
+  }
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
+    BaselineBandPlatformView(frame: frame, id: viewId, messenger: messenger, assetURL: assetURL)
+  }
+}
+
+private final class BaselineBandPlatformView: NSObject, FlutterPlatformView {
+  private let renderer: SCNView
+  private let rig = SCNNode()
+  private let channel: FlutterMethodChannel
+  private var backgroundObserver: NSObjectProtocol?
+  private var ready = false
+  private let resting = SCNVector3(0.18, 0.82, -0.28)
+
+  init(frame: CGRect, id: Int64, messenger: FlutterBinaryMessenger, assetURL: URL?) {
+    renderer = SCNView(frame: frame, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
+    channel = FlutterMethodChannel(name: "baseline/band3d/\(id)", binaryMessenger: messenger)
+    super.init()
+    // Flutter owns the accessible tap target around this decorative view.
+    renderer.isUserInteractionEnabled = false
+    renderer.backgroundColor = .clear
+    renderer.isOpaque = false
+    renderer.antialiasingMode = .multisampling4X
+    renderer.preferredFramesPerSecond = 60
+    renderer.rendersContinuously = false
+    renderer.autoenablesDefaultLighting = false
+    let scene = SCNScene()
+    scene.background.contents = UIColor.clear
+    scene.rootNode.addChildNode(rig)
+    if let url = assetURL, let asset = try? SCNScene(url: url, options: nil) {
+      let model = SCNNode()
+      for child in asset.rootNode.childNodes { model.addChildNode(child.clone()) }
+      configureBlackMaterials(model)
+      rig.addChildNode(model)
+      let raw = meshBounds(model, relativeTo: rig)
+      // Blender's Y-up USD conversion puts this loop in XZ. Normalize its
+      // thinnest axis to depth before framing; no assumed model scale.
+      if raw.1.z - raw.0.z > raw.1.y - raw.0.y { model.eulerAngles.x = .pi / 2 }
+      let b = meshBounds(model, relativeTo: rig)
+      let height = b.1.y - b.0.y
+      if height.isFinite && height > 0.001 {
+        let scale: Float = 2.1 / height
+        model.scale = SCNVector3(scale, scale, scale)
+        model.position = SCNVector3(-(b.0.x + b.1.x) * 0.5 * scale, -(b.0.y + b.1.y) * 0.5 * scale, -(b.0.z + b.1.z) * 0.5 * scale)
+        ready = true
+      }
+    }
+    rig.eulerAngles = resting
+    let camera = SCNNode()
+    camera.camera = SCNCamera()
+    camera.camera?.usesOrthographicProjection = true
+    camera.camera?.orthographicScale = 1.35
+    // A transparent product view must not lift black cloth through HDR tone mapping.
+    camera.camera?.wantsHDR = false
+    camera.camera?.wantsExposureAdaptation = false
+    camera.camera?.zNear = 0.01
+    camera.camera?.zFar = 30
+    camera.position = SCNVector3(0, 0, 6)
+    scene.rootNode.addChildNode(camera)
+    renderer.pointOfView = camera
+    let ambient = SCNNode()
+    ambient.light = SCNLight(); ambient.light?.type = .ambient
+    ambient.light?.intensity = 160
+    ambient.light?.color = UIColor(white: 0.94, alpha: 1)
+    scene.rootNode.addChildNode(ambient)
+    for (position, intensity) in [(SCNVector3(-3, 3, 4), 320.0), (SCNVector3(3, -1, 3), 120.0), (SCNVector3(1, 3, -2), 160.0)] {
+      let light = SCNNode(); light.light = SCNLight(); light.light?.type = .omni
+      light.light?.intensity = CGFloat(intensity); light.position = position
+      scene.rootNode.addChildNode(light)
+    }
+    renderer.scene = scene
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { result(false); return }
+      switch call.method {
+      case "isReady": result(self.ready)
+      case "spin": self.spin(); result(nil)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    // Never render GPU work while the collector is running headlessly.
+    backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.rig.removeAllActions(); self?.renderer.isPlaying = false
+    }
+    if UIApplication.shared.applicationState == .active {
+      renderer.prepare([scene]) { [weak self] _ in
+        DispatchQueue.main.async { self?.spin() }
+      }
+    }
+  }
+
+  func view() -> UIView { renderer }
+
+  private func configureBlackMaterials(_ root: SCNNode) {
+    root.enumerateChildNodes { node, _ in
+      guard let geometry = node.geometry else { return }
+      geometry.materials = geometry.materials.map { source in
+        // Copy the imported material, retaining the approved weave's diffuse
+        // texture, normal texture, UV channel, transforms and sampler settings.
+        let material = source.copy() as! SCNMaterial
+        let name = material.name ?? ""
+        let woven = name == "Black_interlaced_microfilament_yarn" || name == "Black_knit_lining"
+        let textile = woven || name == "Black_stitched_binding"
+        // Rough PBR cloth still has a dielectric grazing reflection, which
+        // can lift black cloth at grazing angles. Lambert keeps normal lighting
+        // without that specular lobe. Hardware keeps restrained shaped highlights.
+        material.lightingModel = textile ? .lambert : .blinn
+        material.emission.contents = UIColor.black
+        material.reflective.contents = UIColor.black
+        material.metalness.contents = 0.0
+        material.clearCoat.contents = 0.0
+        if woven {
+          // Lift the original woven albedo to the charcoal fabric in the
+          // owner's reference photo, retaining its texture and normal map.
+          material.diffuse.intensity = 3.0
+        } else {
+          material.diffuse.contents = UIColor(red: 0.12, green: 0.12, blue: 0.12, alpha: 1)
+        }
+        let polished = name == "Black_satin_clasp_and_rails" || name == "Black_polished_WHOOP_lettering"
+        if polished {
+          // Near-black gunmetal: the lighter edge is a specular reflection,
+          // rather than a uniformly lighter painted clasp.
+          material.diffuse.contents = UIColor(red: 0.19, green: 0.20, blue: 0.21, alpha: 1)
+        }
+        material.specular.contents = UIColor(white: polished ? 0.8 : 0.4, alpha: 1)
+        material.shininess = polished ? 0.65 : 0.35
+        return material
+      }
+    }
+  }
+
+  private func meshBounds(_ root: SCNNode, relativeTo space: SCNNode) -> (SCNVector3, SCNVector3) {
+    var low = SCNVector3(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
+    var high = SCNVector3(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
+    root.enumerateChildNodes { node, _ in
+      guard let g = node.geometry else { return }
+      let b = g.boundingBox
+      for x in [b.min.x, b.max.x] { for y in [b.min.y, b.max.y] { for z in [b.min.z, b.max.z] {
+        let p = node.convertPosition(SCNVector3(x, y, z), to: space)
+        low = SCNVector3(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+        high = SCNVector3(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+      } } }
+    }
+    return (low, high)
+  }
+
+  private func spin() {
+    guard ready && UIApplication.shared.applicationState == .active else { return }
+    rig.removeAllActions()
+    rig.eulerAngles = SCNVector3(resting.x - 0.26, resting.y - Float.pi * 2, resting.z + 0.12)
+    rig.scale = SCNVector3(0.94, 0.94, 0.94)
+    renderer.isPlaying = true
+    let turn = SCNAction.rotateBy(x: 0.26, y: CGFloat.pi * 2, z: -0.12, duration: 1.05)
+    let grow = SCNAction.scale(to: 1, duration: 1.05)
+    let intro = SCNAction.group([turn, grow])
+    intro.timingFunction = { t in 1 - powf(1 - t, 3) }
+    rig.runAction(intro) { [weak self] in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        self.rig.eulerAngles = self.resting
+        self.renderer.isPlaying = false
+      }
+    }
+  }
+
+  deinit {
+    if let observer = backgroundObserver { NotificationCenter.default.removeObserver(observer) }
+    channel.setMethodCallHandler(nil)
+    renderer.isPlaying = false
+  }
+}
+
+
+// Append to AppDelegate.swift. UIKit and Flutter are already imported there.
+final class BaselineGlassFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  init(messenger: FlutterBinaryMessenger) {
+    self.messenger = messenger
+    super.init()
+  }
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
+    BaselineGlassPlatformView(frame: frame, viewId: viewId, messenger: messenger)
+  }
+}
+
+final class BaselineGlassPlatformView: NSObject, FlutterPlatformView {
+  private let root: UIView
+  private let channel: FlutterMethodChannel
+  init(frame: CGRect, viewId: Int64, messenger: FlutterBinaryMessenger) {
+    root = UIView(frame: frame)
+    channel = FlutterMethodChannel(name: "baseline/liquid-glass/\(viewId)", binaryMessenger: messenger)
+    super.init()
+    root.backgroundColor = .clear
+    root.isOpaque = false
+    root.overrideUserInterfaceStyle = .light
+    root.isUserInteractionEnabled = false
+    root.isAccessibilityElement = false
+    let material: UIVisualEffect
+    if #available(iOS 26.0, *) {
+      let glass = UIGlassEffect(style: .clear)
+      // The actual buttons and their accessibility belong to Flutter above us.
+      glass.isInteractive = false
+      material = glass
+    } else {
+      material = UIBlurEffect(style: .systemUltraThinMaterialLight)
+    }
+    let effect = UIVisualEffectView(effect: material)
+    effect.overrideUserInterfaceStyle = .light
+    effect.isOpaque = false
+    effect.frame = root.bounds
+    effect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    if #available(iOS 26.0, *) {
+      // Shape the native glass lens itself rather than clipping its refraction.
+      effect.cornerConfiguration = .uniformCorners(radius: .fixed(32))
+    } else {
+      effect.layer.cornerRadius = 32
+      effect.layer.cornerCurve = .continuous
+      effect.clipsToBounds = true
+    }
+    effect.isUserInteractionEnabled = false
+    root.addSubview(effect)
+    channel.setMethodCallHandler { call, result in
+      if call.method == "isReady" { result(true) }
+      else { result(FlutterMethodNotImplemented) }
+    }
+  }
+  func view() -> UIView { root }
+  deinit { channel.setMethodCallHandler(nil) }
 }

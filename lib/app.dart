@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'baseline/sync.dart';
+import 'baseline/screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -64,6 +66,12 @@ bool screenReadsForeground(AppLifecycleState? state) =>
     state != AppLifecycleState.detached;
 
 class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver {
+  AppState? _baselineApp;
+  Timer? _baselineTimer;
+  void _onBaselineBandChange() {
+    BaselineSync.instance.schedule();
+    if (baselinePersonalBuild) unawaited(_baselineApp?.syncPokeWristAlarms() ?? Future<void>.value());
+  }
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final _guideRunner = GuideRunner(navigatorKey: _navigatorKey);
   @override
@@ -90,6 +98,14 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
       });
 
       final app = context.read<AppState>();
+      if (baselineCompanionBuild) {
+        _baselineApp = app;
+        app.addListener(_onBaselineBandChange);
+        unawaited(BaselineSync.instance.initialize().then((_) {
+          if (mounted) BaselineSync.instance.schedule();
+        }).catchError((Object _) {}));
+        _baselineTimer = Timer.periodic(const Duration(seconds: 10), (_) => _onBaselineBandChange());
+      }
       if (app.isPaired) app.openSession();
     });
   }
@@ -121,6 +137,8 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    _baselineApp?.removeListener(_onBaselineBandChange);
+    _baselineTimer?.cancel();
     settingsRestoredSignal.removeListener(_onSettingsRestored);
     WidgetsBinding.instance.removeObserver(this);
     _guideRunner.dispose();
@@ -143,6 +161,7 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final app = context.read<AppState>();
     if (state == AppLifecycleState.resumed) {
+      if (baselineCompanionBuild) BaselineSync.instance.schedule();
       unawaited(LocalDb.setForeground(true));
       app.resumeDerivationRetention();
       // The user may have flipped our notification switch either way in OS
@@ -215,12 +234,12 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
       child: GuideDimScope(controller: _guideRunner.dim, child: MaterialApp(
       scrollBehavior: const GuideScrollBehavior(),
       navigatorKey: _navigatorKey,
-      title: 'OpenStrap',
+      title: 'Baseline Band',
       debugShowCheckedModeBanner: false,
       // The palette is the design system's, the CHOICE is still the user's.
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      themeMode: theme.materialThemeMode,
+      themeMode: baselineCompanionBuild ? ThemeMode.light : theme.materialThemeMode,
       locale: locale.locale, // null = follow the OS locale
       // First, so a 12-hour choice reaches the time pickers (see the delegate).
       localizationsDelegates: [
@@ -371,7 +390,7 @@ class _Gate extends StatelessWidget {
           // completes.
           AppRoute.loading => const _Loading(),
           AppRoute.failed => const _InitFailed(),
-          AppRoute.welcome => const WelcomeScreen(),
+          AppRoute.welcome => baselineCompanionBuild ? const BaselineWelcome() : const WelcomeScreen(),
           AppRoute.pairing => DevicePickerScreen(
               onSkip: () => OnboardingBypass.mark(OnboardingBypass.kPairing),
               onBack: () => context.read<AppState>().backToWelcome()),
@@ -382,7 +401,7 @@ class _Gate extends StatelessWidget {
         // Cold-start splash: covers the whole loading phase and cross-fades out
         // the instant AppState finishes initializing, even mid-play. Shown once
         // per launch; BootSplash latches itself off after.
-        return BootSplash(ready: route != AppRoute.loading, child: resolved);
+        return baselineCompanionBuild ? resolved : BootSplash(ready: route != AppRoute.loading, child: resolved);
       },
     );
   }
@@ -421,7 +440,7 @@ class _InitFailed extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('OpenStrap could not start',
+                Text('Baseline Band could not start',
                     style: F.t2.copyWith(color: p.ink)),
                 const SizedBox(height: 8),
                 Text(
@@ -709,6 +728,7 @@ class _ShellState extends State<AppMainShell> implements GuideShellLink {
 
   @override
   Widget build(BuildContext context) {
+    if (baselineCompanionBuild) return const BaselineScreen();
     // SELECT, not watch: a bool that flips twice a workout, not the ~1 Hz
     // AppState tick.
     final live = context.select<AppState, bool>((a) => a.activeWorkout != null);

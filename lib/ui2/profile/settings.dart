@@ -1,3 +1,4 @@
+import '../../baseline/sync.dart';
 import '../../l10n/display_text.dart';
 import 'step_calibration.dart';
 // Settings, and editing the profile.
@@ -579,7 +580,7 @@ Future<void> _confirmReset(BuildContext c, AppState app) async {
       // install id, the stored API key and the home-screen widget standing.
       // It now removes all of that, so it can say so.
       content: Text(
-        withIosUninstallWarning(c, l?.settingsResetBody ??
+        withIosUninstallWarning(c, (l?.settingsResetBody ??
             'This permanently deletes this app\'s data on this device:\n\n'
                 '· every measured day, sleep, workout and route\n'
                 '· every lab result, meal, medication dose, habit, breathing session '
@@ -590,7 +591,8 @@ Future<void> _confirmReset(BuildContext c, AppState app) async {
                 'Exported copies and backups in previous or unavailable folders '
                 'may remain. Delete those separately.\n\n'
                 'The band is unpaired, and it cannot re-send history it has already '
-                'handed over. Export from Your data first if you want a copy.'),
+                'handed over. Export from Your data first if you want a copy.') +
+            (baselinePersonalBuild ? '\n\nBaseline uploads stop and the local upload queue is deleted. Readings already delivered to Baseline remain in your tracker.' : '')),
       ),
       actions: [
         TextButton(
@@ -630,7 +632,7 @@ Future<void> _confirmReset(BuildContext c, AppState app) async {
     messenger.showSnackBar(SnackBar(
       content: Text(l?.settingsResetChatGptWarning ??
           'App data deleted, but the ChatGPT sign-in may not be fully removed. '
-              'Disconnect OpenStrap in ChatGPT settings to make sure its access is revoked. '
+              'Disconnect this app in ChatGPT settings to make sure its access is revoked. '
               'Deleting everything again only retries removing what is left on this device.'),
     ));
   }
@@ -1049,7 +1051,7 @@ class MoreSettingsView extends StatelessWidget {
                                 'Wi-Fi and charging, to improve the algorithms',
                         value: healthShare ? on : off,
                         onTap: onToggleHealthShare),
-                  if (showUpdateChecks)
+                  if (showUpdateChecks && !baselinePersonalBuild)
                     SetRow(LucideIcons.refreshCw, C.blue,
                         l?.settingsCheckForUpdatesRowTitle ??
                             'Check for updates',
@@ -1089,6 +1091,7 @@ class MoreSettingsView extends StatelessWidget {
                   // Where the licences of what this app uses are written out
                   // in full. Open Food Facts' ODbL asks for the notice to be
                   // reachable, not only for the credit beside the numbers.
+                  if (!baselinePersonalBuild)
                   SetRow(LucideIcons.scale, C.n500,
                       l?.settingsNoticesLicencesRowTitle ??
                           'Notices and licences',

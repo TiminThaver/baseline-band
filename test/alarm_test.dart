@@ -41,12 +41,13 @@ class _Link {
   final inners = <Uint8List>[];
   late final BleEngine engine;
 
-  _Link({proto.Decoded? Function(int seq, int opcode)? replyTo}) {
+  _Link({proto.Decoded? Function(int seq, int opcode)? replyTo, bool listening = false, proto.BandProfile band = proto.BandProfile.gen5}) {
     engine = BleEngine(onRecord: (_, _) async {}, onState: (_) {}, log: logs.add);
     engine.debugInstallFakeLink(
-      band: proto.BandProfile.gen5,
+      band: band,
+      listening: listening,
       onWrite: (frame) async {
-        final inner = proto.parseFrame(frame, profile: proto.BandProfile.gen5)!.inner;
+        final inner = proto.parseFrame(frame, profile: band)!.inner;
         written.add((seq: inner[1], opcode: inner[2]));
         inners.add(inner);
         // gen5 SET_CLOCKs before every arm; a strap answers that one
@@ -89,6 +90,35 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(BleEngine.resetBandClaimForTest);
   tearDown(BleEngine.resetBandClaimForTest);
+
+  test('STOP_HAPTICS uses the pinned body and requires a correlated success', () async {
+    final link = _Link(listening: true, replyTo: (seq, opcode) => _ok(opcode, seq));
+    expect(await link.engine.stopHapticsAcknowledged(), isTrue);
+    expect(link.written.single.opcode, proto.Cmd.stopHaptics);
+    expect(link.inners.single.sublist(3), [1]);
+    final gen4 = _Link(listening: true, band: proto.BandProfile.gen4, replyTo: (seq, opcode) => _ok(opcode, seq));
+    expect(await gen4.engine.stopHapticsAcknowledged(), isTrue);
+    expect(gen4.inners.single.sublist(3), [0]);
+    final failed = _Link(listening: true, replyTo: (seq, opcode) => proto.Decoded('cmd_response', {
+      'opcode': opcode, 'req_seq': seq, 'cmd_status': CommandAwaiter.statusFailure,
+    }));
+    expect(await failed.engine.stopHapticsAcknowledged(), isFalse);
+  });
+
+  test('Gen4 unsupported stop falls back to acknowledged cancel with durable restore intent first', () async {
+    var restoreSaved = false;
+    final link = _Link(listening: true, band: proto.BandProfile.gen4, replyTo: (seq, opcode) {
+      if (opcode == proto.Cmd.stopHaptics) { return proto.Decoded('cmd_response', {
+        'opcode': opcode, 'req_seq': seq, 'cmd_status': CommandAwaiter.statusUnsupported,
+      }); }
+      expect(restoreSaved,isTrue);
+      return _ok(opcode,seq);
+    });
+    final result = await link.engine.stopWristAlarmAcknowledged(beforeAlarmCancel: () async {restoreSaved=true;});
+    expect(result.accepted,isTrue);expect(result.clearedAlarm,isTrue);
+    expect(link.written.map((x)=>x.opcode),[proto.Cmd.stopHaptics,proto.Cmd.disableAlarm]);
+    expect(link.inners.last.sublist(3),AlarmPayloads.disableForBand(isGen5:false));
+  });
 
   group('AlarmPayloads byte layout', () {
     // A hand-computed vector:

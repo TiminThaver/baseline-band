@@ -3,6 +3,7 @@
 // project's Discord. Nothing expands, so nothing shifts. Links open in the
 // user's own browser, never inside the app.
 import 'package:flutter/material.dart';
+import '../../baseline/sync.dart' show baselineCompanionBuild;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../ble/adapters/_registry.dart';
@@ -91,6 +92,7 @@ class TroubleConnectingCard extends StatelessWidget {
                   entry: k.entry, heading: false, link: false),
             ),
         ],
+        if (!baselineCompanionBuild)
         _LinkRow(
           key: const ValueKey('trouble-link-discord'),
           icon: LucideIcons.messagesSquare,

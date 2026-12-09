@@ -24,6 +24,8 @@
 // practice (BGTasks only fire in the background), but it is defensive.
 
 import 'dart:convert';
+import '../baseline/sync.dart';
+import 'reset_gate.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -68,10 +70,11 @@ class IosBgTask {
     final ran = await HeadlessSyncGate.tryRun<bool>(
         syncOnly ? 'bg_refresh' : 'bg_task', () async {
       try {
+        final baselineRunGeneration = ResetGate.generation;
         // Skip headless BLE if the foreground session already owns the band.
         if (!IosBleRestore.foregroundActive) {
           debugPrint('[ios-bgtask] running headless sync (syncOnly=$syncOnly)');
-          await runHeadlessSync();
+          await runHeadlessSync(deliverToBaseline: false);
         } else {
           // The foreground app owns the band: no headless BLE (it would fight
           // flutter_blue_plus for the peripheral) — but still use this OS-granted
@@ -113,6 +116,9 @@ class IosBgTask {
           } catch (e) {
             debugPrint('[ios-bgrefresh] light derive skipped: $e');
           }
+        }
+        if (baselinePersonalBuild && !ResetGate.changedSince(baselineRunGeneration)) {
+          await BaselineSync.instance.sync(maxBatches: 1, timeBudget: const Duration(seconds: 8));
         }
         debugPrint('[ios-bgtask] done (syncOnly=$syncOnly)');
         return true;

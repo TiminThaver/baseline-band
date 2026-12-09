@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
+import 'package:openstrap_edge/baseline/lava_backdrop.dart';
 
 Future<void> pumpPair(
   WidgetTester t,
@@ -14,6 +15,7 @@ Future<void> pumpPair(
   double textScale = 1,
   Size size = const Size(412, 915),
   bool settle = true,
+  bool animateBackground = false,
   Widget Function(Widget)? wrap,
 }) async {
   t.view.physicalSize = size * 2;
@@ -32,7 +34,7 @@ Future<void> pumpPair(
     theme: buildTheme(brightness),
     builder: (c, child) => MediaQuery(
       data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(textScale)),
-      child: child!,
+      child: BaselineMotionScope(enabled: animateBackground, child: child!),
     ),
     home: home,
   );

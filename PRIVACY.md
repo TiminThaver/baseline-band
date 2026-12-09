@@ -205,6 +205,10 @@ configure:
   ChatGPT data controls, including model-training settings, may apply to it.
   Check them in ChatGPT settings. The sign-in tokens are kept in the device
   keychain/keystore and sent only to OpenAI.
+  In the personal Baseline build, tapping **Talk with GPT** first displays a
+  local WHOOP summary preview. Only **Send summary & start chat** continues to
+  GPT sign-in/model access and sends that summary to start the conversation.
+  Canceling or dismissing the preview sends nothing to GPT.
 - **Health app integration** — if you enable it, the App can write derived
   daily metrics to Apple Health or Google Health Connect, which are controlled
   by your device's own OS-level health app, not by us. The App can also *read*
@@ -300,3 +304,50 @@ updated date.
 
 **Contact**
 Questions about this policy: abdulsaheel81@gmail.com.
+# Personal Baseline build — November 30, 2026
+
+This private modified build adds an optional connection to the owner's Baseline
+tracker backend (set at build time with `BASELINE_ORIGIN`). Connecting explicitly
+enables transmission of saved WHOOP heart-rate minute averages and supported
+daily metrics (resting HR, HRV, breathing rate, sleep duration, and saved
+OpenStrap recovery/strain estimates), with their
+original observation dates/times and algorithm provenance. Records before the
+owner's stated first-wear date, November 30, 2026, are excluded. History remains
+in OpenStrap and is not re-dated or erased. Unknown daily provenance is excluded.
+
+The connection uses the existing tracker sign-in once to obtain a device-bound
+upload credential, valid for 90 days. The password and ordinary sign-in token
+are not persisted. The upload credential is stored using the platform secure
+storage plugin. Uploads go only to the fixed Baseline origin, use a durable
+local queue, and retry when the app has runtime; iOS background execution is
+best effort. Disconnecting removes the local credential and stops transmission;
+a copied credential would remain valid until its expiry. The shared server
+ingestion key is never included in the app. The connection may read the saved
+Baseline ChatGPT conversation destination once; other tracker records are not
+persisted. Opening the tracker, ChatGPT, or source links uses the system browser.
+
+The remaining upstream privacy notice follows.
+
+
+The personal Baseline collector also attempts a bounded upload after an iOS
+background drain/derivation or Bluetooth restoration. This uses the same opt-in
+outbox and endpoints described above. Keychain access is limited to this device
+and is available after its first unlock, so an OS wake can retry while locked.
+No guaranteed background interval is promised. Today's companion tiles read
+only today's saved band-derived measurements, independently of upload sign-in.
+
+Deleting all local app data also disconnects the collector, clears its upload
+queue, saved chat destination and delivery timestamps, and changes its local
+device identifier. An already-dispatched request is allowed to finish before
+cleanup; its receipt cannot recreate deleted local state. Data already received
+by Baseline remains in that separate tracker.
+
+Personal build 100 adds wrist-alarm commands created through the owner's private
+Baseline MCP connection (for example Poke). The existing device-bound collector
+credential may receive only this phone's paired-band alarm queue and acknowledge
+alarm/stop delivery. It cannot create commands or read any other records. Alarm
+times, labels, band identifier, connection heartbeat and delivery receipts are
+stored privately by Baseline. A stop expires after two minutes. Runtime is
+opportunistic under iOS; queued requests do not mean the band accepted them.
+Reset removes the local queue and credential. Previously confirmed hardware
+alarms remain on the band until cancelled while connected.

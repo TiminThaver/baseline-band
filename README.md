@@ -1,3 +1,24 @@
+# Baseline Band
+
+A personal build of [OpenStrap Edge](https://github.com/OpenStrap/edge) for reading a WHOOP band over Bluetooth, with no WHOOP subscription. Built on upstream commit `97804b4`; every upstream license, notice and trademark file is kept. Not affiliated with WHOOP or the OpenStrap project.
+
+**What this build adds** (most of it lives in `lib/baseline/`):
+
+- **A new home screen** around live heart rate and last night's sleep, HRV, resting heart rate and breathing, plus a redesigned Explore screen.
+- **A durable uploader.** Saved readings go into an on-device outbox and are delivered to your own backend with retries, on band changes, app resume and iOS background tasks. Nothing is lost if a run is cut short. Credentials stay in the device-only Keychain.
+- **Wrist alarms from a text message.** The backend exposes an MCP server, so an agent such as [Poke](https://poke.com) can schedule an alarm. The app polls its own alarm queue, arms the band and reports back when the band confirms.
+- **Chat handoff.** A summary of today's numbers can be passed to a saved ChatGPT conversation.
+
+Uploads are off unless you build with your own backend:
+
+```
+flutter build ios --dart-define=BASELINE_PERSONAL_BUILD=true --dart-define=BASELINE_ORIGIN=https://your-backend.example
+```
+
+See `BASELINE_BUILD.md` for the build log and `PRIVACY.md` for exactly what is sent.
+
+---
+
 > [!WARNING]
 > **WHOOP users: do not reconnect to the official WHOOP app.**
 >

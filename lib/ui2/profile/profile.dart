@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
+import '../../baseline/sync.dart' show baselineCompanionBuild;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../../state/locale_controller.dart';
@@ -429,6 +430,7 @@ class ProfileHomeView extends StatelessWidget {
                           'Band, app, data, privacy and advanced',
                       onTap: onSettings),
                 ]),
+                if (!baselineCompanionBuild)
                 settingsGroup(c, l?.profileCommunityGroup ?? 'Community', [
                   SetRow.brand(brandGlyph('assets/icons/github.svg'), C.n500,
                       l?.profileGithubTitle ?? 'GitHub',

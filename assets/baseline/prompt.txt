@@ -1,0 +1,10 @@
+Use case: stylized-concept
+Asset type: production raster hero asset for a native iPhone health app called Baseline Band, intended display 230x230 logical pixels.
+Primary request: ONE isolated premium 3D-rendered screenless fitness band, inspired by the compact rectangular sensor pod and fabric strap of WHOOP 4.0. This is a decorative product illustration, not a measurement or photo.
+Scene/backdrop: actual fully transparent alpha background, square 1024x1024 canvas. No backdrop, ground plane or baked-in drop shadow.
+Subject: a single closed oval loop of woven pale-grey fabric strap with a small rounded rectangular, screenless sensor pod. Show the band elegantly floating in a three-quarter view, diagonal orientation, with the pod in front and the oval opening clearly readable. Pod should be a modest compact piece along the strap, not a watch face.
+Style/medium: sophisticated sculptural CGI, soft translucent pearl and silver glass shell, pale satin grey woven strap, restrained soft icy-blue inner accent visible on the inside edge. Match the supplied visual references' cool luminous pearl materials and subtle blue accent. Smooth precise silhouette, softly rounded edges, clean studio lighting and subdued reflections.
+Composition/framing: entire object centered and fully visible, occupying about 76 percent of the square canvas, generous consistent transparent margin; strong clear silhouette and oval opening readable at 230px. No extra objects.
+Constraints: no smartwatch, no screen, no clock, no text, no logos, no symbols, no UI, no hand or wrist, no props, no grain, no checkerboard baked in, no broad surrounding glow or large shadow. True alpha transparency, crisp clean edges. Output 1024x1024 PNG.
+
+Refinement: preserve the band design and materials; clean the true transparent cutout, keep only antialiasing on silhouette edges, remove detached pixels and background residue, center with generous empty transparent margin. Built-in image_gen with transparent_background=true. Final image normalized to 1024x1024 using macOS sips.

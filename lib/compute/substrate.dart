@@ -1425,6 +1425,10 @@ List<PhysioDay> calendarDays(
             rrMs: rrMsSeg,
             rrTsMs: rrTsSeg,
             habitualMidsleepSec: habitualMidsleepSec,
+            // Select among nights owned by THIS day. Choosing across the
+            // whole lookback first lets yesterday's longer afternoon block
+            // win, only to be discarded below, hiding an accepted night.
+            acceptedEndRange: (startSec: dayStart, endSec: dayEnd),
             // Gen5/MG band envelope, positional 1:1 with accelSlice: may END
             // the auto night at the band's own last SLEEP (AUTO path only —
             // never the override or the HR-led fallback below).
@@ -1452,7 +1456,8 @@ List<PhysioDay> calendarDays(
               ana.hrLedSleepWindow(hrSlice, tsSlice,
                   hrBaseline: hrBaseline,
                   recordContinues: recordContinues,
-                  tzOffsetResolver: tzOffset);
+                  tzOffsetResolver: tzOffset,
+                  acceptedEndRange: (startSec: dayStart, endSec: dayEnd));
           if (cand != null &&
               fallbackNightAcceptable(cand.onsetSec, cand.offsetSec,
                   tzOffsetSec: tzOffset(cand.onsetSec),

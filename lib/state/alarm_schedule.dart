@@ -316,13 +316,25 @@ typedef AlarmArmResult = ({
 /// Pure I/O orchestration only: the occurrence math is [nextAlarmOccurrence],
 /// tested independently with no engine, and the wire form is whatever
 /// `engine.setAlarm` already sends (rev1 gen4 / gen5 rich — unchanged here).
+/// The hardware has one slot. Weekly and Poke alarms share that slot, with
+/// the earliest strictly future occurrence winning; weekly rows stay intact.
+DateTime? nextCombinedAlarmOccurrence(List<AlarmScheduleEntry> schedule,
+    Iterable<DateTime> remoteOccurrences, DateTime now) {
+  var next = nextAlarmOccurrence(schedule, now);
+  for (final at in remoteOccurrences) {
+    if (at.isAfter(now) && (next == null || at.isBefore(next))) next = at;
+  }
+  return next;
+}
+
 Future<AlarmArmResult> armNextScheduledOccurrence({
   required BleEngine engine,
   required List<AlarmScheduleEntry> schedule,
   required int? currentArmedEpoch,
   DateTime? now,
+  Iterable<DateTime> remoteOccurrences = const [],
 }) async {
-  final next = nextAlarmOccurrence(schedule, now ?? DateTime.now());
+  final next = nextCombinedAlarmOccurrence(schedule, remoteOccurrences, now ?? DateTime.now());
   if (next == null) {
     // Nothing enabled. Toggling every weekday off individually (rather than
     // an explicit cancel-all) must not leave the strap holding its last arm
