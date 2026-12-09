@@ -1,0 +1,187 @@
+// briefing.dart — the daily AI briefing value type + its on-device cache.
+//
+// A Briefing is one generated note for one local day + period (morning = last
+// night's sleep/recovery; evening = the nightly sweep, which is findings about
+// today or nothing at all — see nightly_sweep.dart). It carries
+// BOTH the notification-length one-liner and the short structured breakdown,
+// plus the exact inputs snapshot it was generated from (so the breakdown screen
+// can show "based on" metrics without re-querying, and regeneration is honest
+// about what the model saw).
+//
+// Storage: SharedPreferences via the synchronous `Prefs` façade — one slot per
+// period, newest-wins. Today's card reads it synchronously at build (no async
+// flash); a stale (previous-day) slot simply reads back as null. This is a
+// cache, not a record: losing it only means a regenerate.
+
+import 'dart:convert';
+
+import '../data/day_label.dart';
+import '../state/prefs.dart';
+
+enum BriefingPeriod { morning, evening }
+
+extension BriefingPeriodLabel on BriefingPeriod {
+  String get id => this == BriefingPeriod.morning ? 'morning' : 'evening';
+  String get title =>
+      this == BriefingPeriod.morning ? 'Morning briefing' : 'Nightly sweep';
+}
+
+/// Which period the Today card should surface right now. Mornings through the
+/// afternoon show the morning briefing; from 17:00 the evening recap takes over
+/// (falling back to the cached morning one until the recap exists).
+BriefingPeriod currentBriefingPeriod(DateTime now) =>
+    now.hour >= 17 ? BriefingPeriod.evening : BriefingPeriod.morning;
+
+/// The moment an evening sweep opened at [now] is about. Before the evening
+/// window it is still last night's sweep (its notification tapped next
+/// morning, or just after midnight), so it reads and regenerates YESTERDAY.
+/// [todayCached] is true when today's sweep slot is already written, which
+/// means the real slot has passed and the sweep is about today. [eveningMin]
+/// is the user-resolved slot (minutes from midnight, possibly pre-17:00);
+/// the default is the 17:00 window. From 17:00 on the day is open and the
+/// screen is about today even if the slot is later.
+DateTime eveningSweepMoment(DateTime now,
+        {bool todayCached = false, int eveningMin = 17 * 60}) =>
+    todayCached || now.hour * 60 + now.minute >= (eveningMin < 17 * 60 ? eveningMin : 17 * 60)
+        ? now
+        // day-1 rolls over month/year and never builds a skipped local midnight.
+        : DateTime(now.year, now.month, now.day - 1, 23, 59, 59);
+
+class Briefing {
+  /// Local day label (YYYY-MM-DD) the briefing belongs to.
+  final String day;
+  final BriefingPeriod period;
+
+  /// Notification-length single sentence (plain text, no markdown).
+  final String oneLiner;
+
+  /// Short structured markdown breakdown (a few bullets — not an essay).
+  final String breakdownMd;
+
+  final int generatedAtMs;
+
+  /// The compact metric snapshot the prompt was built from (only fields that
+  /// were actually present — absent metrics are never fabricated).
+  final Map<String, dynamic> inputs;
+
+  /// Where the request went and which model answered, recorded when it was
+  /// written: the "what was sent" screen describes THIS briefing, not
+  /// whatever the settings say now. Null on a note saved before these were
+  /// recorded, and on one that called no model.
+  final String? endpoint;
+  final String? model;
+
+  const Briefing({
+    required this.day,
+    required this.period,
+    required this.oneLiner,
+    required this.breakdownMd,
+    required this.generatedAtMs,
+    required this.inputs,
+    this.endpoint,
+    this.model,
+  });
+
+  /// Whether producing this note involved a model at all.
+  ///
+  /// The nightly sweep with no findings is written on-device and asks nobody:
+  /// no request, no payload, nothing to disclose. THE one place that rule is
+  /// stated — the "what was sent" screen reads it rather than re-deriving it,
+  /// because a screen that guesses wrong about this is the worst bug this app
+  /// can ship.
+  bool get calledModel =>
+      period != BriefingPeriod.evening || inputs.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'day': day,
+        'period': period.id,
+        'one_liner': oneLiner,
+        'breakdown_md': breakdownMd,
+        'generated_at_ms': generatedAtMs,
+        'inputs': inputs,
+        'endpoint': ?endpoint,
+        'model': ?model,
+      };
+
+  static Briefing? fromJson(dynamic j) {
+    if (j is! Map) return null;
+    final day = j['day'];
+    final one = j['one_liner'];
+    if (day is! String || one is! String) return null;
+    return Briefing(
+      day: day,
+      period: j['period'] == 'evening'
+          ? BriefingPeriod.evening
+          : BriefingPeriod.morning,
+      oneLiner: one,
+      breakdownMd: (j['breakdown_md'] as String?) ?? '',
+      generatedAtMs: (j['generated_at_ms'] as num?)?.toInt() ?? 0,
+      inputs: j['inputs'] is Map
+          ? (j['inputs'] as Map).cast<String, dynamic>()
+          : const {},
+      endpoint: j['endpoint'] is String ? j['endpoint'] as String : null,
+      model: j['model'] is String ? j['model'] as String : null,
+    );
+  }
+}
+
+/// Resolves which period's briefing an entry point meaning "today's
+/// briefing" (Home's link row, a generic notification tap) should actually
+/// show, per [currentBriefingPeriod]'s own documented fallback: past 17:00 it
+/// returns [BriefingPeriod.evening] even when nothing has been written there
+/// yet, "falling back to the cached morning one until [it] exists."
+///
+/// [current] is [BriefingStore.read] for [period]; [morningFallback] is the
+/// same for [BriefingPeriod.morning] — passed in rather than read here so
+/// this stays a pure function, testable without touching SharedPreferences.
+({BriefingPeriod period, Briefing? briefing}) resolveBriefingToShow(
+  BriefingPeriod period,
+  Briefing? current,
+  Briefing? morningFallback,
+) {
+  if (current != null) return (period: period, briefing: current);
+  if (morningFallback != null) {
+    return (period: BriefingPeriod.morning, briefing: morningFallback);
+  }
+  return (period: period, briefing: null);
+}
+
+/// Per-day+period briefing cache + the journal "done for today" flag.
+class BriefingStore {
+  BriefingStore._();
+
+  static String _slotKey(BriefingPeriod p) => 'ai.briefing.${p.id}';
+  static const String _kJournalDoneDay = 'ai.journal_done_day';
+
+  /// Synchronous read of the cached briefing for [period]. Returns null when
+  /// nothing is cached or the cached slot belongs to a different day than
+  /// [day] (default: today, local).
+  static Briefing? read(BriefingPeriod period, {String? day}) {
+    final raw = Prefs.getString(_slotKey(period), '');
+    if (raw.isEmpty) return null;
+    try {
+      final b = Briefing.fromJson(jsonDecode(raw));
+      if (b == null) return null;
+      if (b.day != (day ?? todayLabel())) return null;
+      return b;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void write(Briefing b) =>
+      Prefs.setString(_slotKey(b.period), jsonEncode(b.toJson()));
+
+  // ── journal "done for today" (suppresses tonight's pre-sleep nudge) ─────────
+
+  /// Called by the journal writers (compose screen, coach log_journal). Only
+  /// today counts: the key holds one day, so editing an older entry must not
+  /// wipe tonight's mark.
+  static void markJournalDone([String? day]) {
+    final d = day ?? todayLabel();
+    if (d == todayLabel()) Prefs.setString(_kJournalDoneDay, d);
+  }
+
+  static bool journalDoneToday([String? day]) =>
+      Prefs.getString(_kJournalDoneDay, '') == (day ?? todayLabel());
+}
