@@ -2,10 +2,14 @@
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 import re
+import subprocess
 
 
 def verify(root, archive):
     errors = []
+    tracked = set(subprocess.check_output(
+        ['git', '-C', str(root), 'ls-files', '-z'],
+    ).decode().split('\0'))
     with ZipFile(archive) as bundle:
         for name in bundle.namelist():
             parts = PurePosixPath(name).parts
@@ -13,6 +17,8 @@ def verify(root, archive):
                 errors.append(f'Invalid archive path: {name}')
                 continue
             rel = Path(*parts[1:])
+            if rel.as_posix() not in tracked:
+                errors.append(f'Untracked file in source bundle: {rel}')
             if (re.search(r'\.(db|sqlite\d*|p8|p12|mobileprovision|jks|keystore)(-wal|-shm)?$', name)
                     or rel.name.startswith('.env')
                     or rel.name in {'Signing.xcconfig', 'GoogleService-Info.plist',
