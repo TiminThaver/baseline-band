@@ -9,6 +9,7 @@ bundle_id="${STANDALONE_BUNDLE_ID:-com.example.baselineband.standalone}"
 group_id="${STANDALONE_APP_GROUP:-group.com.example.baselineband.standalone}"
 mkdir -p "$STANDALONE_BUILD_DIR"
 python3 tool/prepare_standalone_source.py
+python3 tool/verify_standalone_source.py
 "$FLUTTER_BIN" build ios --config-only --release --no-codesign --no-pub \
   --dart-define=BASELINE_STANDALONE_BUILD=true \
   --dart-define=BASELINE_PERSONAL_BUILD=false \

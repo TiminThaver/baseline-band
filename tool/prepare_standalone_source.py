@@ -3,8 +3,14 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 import json
 import shutil
+import subprocess
 
 root = Path(__file__).resolve().parents[1]
+# Build tools create local files beside source (including Xcode user state).
+# Only package version-controlled inputs, never newly created local artifacts.
+tracked = set(subprocess.check_output(
+    ['git', '-C', str(root), 'ls-files', '-z'],
+).decode().split('\0'))
 legal = root / 'assets/legal'
 legal.mkdir(parents=True, exist_ok=True)
 for source, target in [('LICENSE','LICENSE.txt'), ('NOTICE.md','NOTICE.txt'),
@@ -29,6 +35,7 @@ with ZipFile(archive, 'w', ZIP_DEFLATED, compresslevel=6) as bundle:
         for path in sorted((root/name).rglob('*')):
             rel = path.relative_to(root)
             if not path.is_file() or path.is_symlink(): continue
+            if rel.as_posix() not in tracked: continue
             if any(part in excluded_parts for part in rel.parts): continue
             if path.name in excluded_names: continue
             if path.name.startswith('.env') or path.suffix in {'.p8','.p12','.mobileprovision','.db','.sqlite','.jks','.keystore'}: continue
